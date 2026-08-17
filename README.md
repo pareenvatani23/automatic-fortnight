@@ -199,8 +199,11 @@ Three workflows:
   compose stack on a Docker host over SSH. Arm it with the `DEPLOY_ENABLED`
   repository variable and the secrets listed at the top of the file.
 
-Pages needs its source set to "GitHub Actions" (Settings → Pages); `stack.yml`
-attempts to enable that automatically on first run.
+**One-time setup for Pages**: Settings → Pages → Build and deployment → Source:
+**GitHub Actions**. `stack.yml` tries to enable this itself, but the workflow
+token is usually not allowed to administer repository settings. Until it is
+enabled, the workflow still builds and uploads the site as the `github-pages`
+artifact and leaves a warning saying so, rather than failing.
 
 ## Further reading
 

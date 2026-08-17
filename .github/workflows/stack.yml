@@ -110,8 +110,9 @@ jobs:
           SMTP_HOST: localhost
           SMTP_PORT: '1025'
         run: |
-          E2E_APP_ID="${APP_ID}-${GITHUB_RUN_NUMBER}" npm run e2e
+          set -o pipefail
           echo "E2E_APP_ID=${APP_ID}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          E2E_APP_ID="${APP_ID}-${GITHUB_RUN_NUMBER}" npm run e2e 2>&1 | tee /tmp/e2e.log
 
       - name: Export the event histories
         env:
@@ -148,13 +149,27 @@ jobs:
             site/
           if-no-files-found: warn
 
-      - name: Stack logs
+      - name: Application logs
         if: always()
-        run: docker compose -f deploy/docker-compose.yml logs --tail 120
+        # Only our own services, and not too many lines: the Temporal server is
+        # extremely chatty and buries everything useful.
+        run: |
+          for service in worker ingestion api; do
+            echo "===== $service ====="
+            docker compose -f deploy/docker-compose.yml logs --tail 40 "$service" || true
+          done
 
       - name: Tear down
         if: always()
         run: docker compose -f deploy/docker-compose.yml down -v
+
+      - name: Failure summary
+        # Runs last on failure so the end of the job log is the actual problem,
+        # not a thousand lines of container teardown.
+        if: failure()
+        run: |
+          echo "===== end-to-end output ====="
+          tail -40 /tmp/e2e.log 2>/dev/null || echo "(the run failed before the scenario started)"
 
   pages:
     name: Publish to GitHub Pages
@@ -168,10 +183,22 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Configure Pages
-        # enablement turns Pages on for the repository if it is not already.
+        id: configure
+        # `enablement` can only turn Pages on when the workflow token is allowed
+        # to administer the repository. When it is not, say what to click rather
+        # than failing the run — the site itself is already built and uploaded.
+        continue-on-error: true
         uses: actions/configure-pages@v5
         with:
           enablement: true
 
+      - name: Explain how to enable Pages
+        if: steps.configure.outcome == 'failure'
+        run: |
+          echo "::warning title=GitHub Pages is not enabled::Enable it once under \
+          Settings → Pages → Build and deployment → Source: 'GitHub Actions', then re-run \
+          this workflow. The built site is attached to this run as the 'github-pages' artifact."
+
       - id: deployment
+        if: steps.configure.outcome == 'success'
         uses: actions/deploy-pages@v4
