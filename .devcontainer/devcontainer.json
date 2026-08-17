@@ -1,0 +1,41 @@
+{
+  "name": "Correspondence Workflow",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "version": "latest"
+    }
+  },
+  "postCreateCommand": "npm ci",
+  // Brings up Temporal, the Web UI, the fake inbox and the three services.
+  // RULE_TIME_SCALE shrinks the configured 24h/48h waits so a demo finishes
+  // while you are watching it; drop it for realistic timings.
+  "postStartCommand": "RULE_TIME_SCALE=0.0002 docker compose -f deploy/docker-compose.yml up -d --build",
+  // Only ports the compose stack actually publishes. The API and the inbox UI
+  // are served through the proxy on :80 (/api/, /mail/) rather than directly.
+  "forwardPorts": [8233, 80, 1025, 7233],
+  "portsAttributes": {
+    "8233": {
+      "label": "Temporal Web UI (direct, no auth)",
+      "onAutoForward": "openBrowserOnce"
+    },
+    "80": {
+      "label": "Stack — /temporal/, /mail/, /api/ (basic auth: ops / correspondence)",
+      "onAutoForward": "notify"
+    },
+    "1025": { "label": "SMTP — send broker replies here" },
+    "7233": { "label": "Temporal gRPC" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint", "esbenp.prettier-vscode"]
+    }
+  },
+  "remoteEnv": {
+    "TEMPORAL_ADDRESS": "localhost:7233",
+    "MAILBOX_API_URL": "http://localhost:8025",
+    "SMTP_HOST": "localhost",
+    "SMTP_PORT": "1025",
+    "API_BASE_URL": "http://localhost:3000"
+  }
+}

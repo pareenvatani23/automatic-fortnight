@@ -1,0 +1,162 @@
+name: Stack and Pages
+
+# Brings the real compose stack up inside the runner — Temporal, the Temporal Web
+# UI, Postgres, the fake inbox and our three processes — drives one application
+# through it end to end, then publishes the evidence to GitHub Pages.
+#
+# Pages is static hosting, so it cannot serve the Temporal Web UI itself. The
+# published site carries the exported event histories plus screenshots of the
+# real UI taken while this stack was up. For a live UI, use the devcontainer
+# (Codespaces) or the compose deploy in deploy.yml.
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+
+concurrency:
+  group: stack-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  APP_ID: APP-DEMO
+  BASIC_AUTH_USER: ops
+  BASIC_AUTH_PASSWORD: correspondence
+  # 0.0002 turns the configured 24h/48h waits into ~17s/~35s.
+  RULE_TIME_SCALE: '0.0002'
+
+jobs:
+  stack:
+    name: Run the compose stack end to end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build the application image
+        run: docker compose -f deploy/docker-compose.yml build worker
+
+      - name: Bring the stack up
+        env:
+          SITE_ADDRESS: ':80'
+        run: |
+          docker compose -f deploy/docker-compose.yml up -d
+          docker compose -f deploy/docker-compose.yml ps
+
+      - name: Wait for the stack to be healthy
+        run: |
+          set -euo pipefail
+          auth="$BASIC_AUTH_USER:$BASIC_AUTH_PASSWORD"
+          for i in $(seq 1 90); do
+            if curl -sfu "$auth" http://localhost/api/healthz >/dev/null 2>&1; then
+              echo "API healthy after ${i} attempts"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Stack did not become healthy"
+          docker compose -f deploy/docker-compose.yml ps
+          docker compose -f deploy/docker-compose.yml logs --tail 80
+          exit 1
+
+      - name: Check the exposed endpoints
+        run: |
+          set -euo pipefail
+          auth="$BASIC_AUTH_USER:$BASIC_AUTH_PASSWORD"
+          echo "landing page: $(curl -so /dev/null -w '%{http_code}' -u "$auth" http://localhost/)"
+          echo "temporal ui:  $(curl -so /tmp/ui.html -w '%{http_code}' -u "$auth" http://localhost/temporal/)"
+          echo "mail ui:      $(curl -so /dev/null -w '%{http_code}' -u "$auth" http://localhost/mail/)"
+          # Unauthenticated requests must not get through.
+          code=$(curl -so /dev/null -w '%{http_code}' http://localhost/temporal/)
+          test "$code" = "401" || { echo "expected 401 without credentials, got $code"; exit 1; }
+          # The UI must build its asset URLs under the subpath, or the page is
+          # served but broken.
+          grep -q '/temporal/_app' /tmp/ui.html || {
+            echo "Temporal UI is not serving assets under /temporal/:"; head -40 /tmp/ui.html; exit 1;
+          }
+
+      - name: Run the end-to-end scenario through the proxy
+        env:
+          API_BASE_URL: http://localhost/api
+          API_AUTH_USER: ops
+          API_AUTH_PASSWORD: correspondence
+          MAILBOX_API_URL: http://localhost/mail
+          MAILBOX_API_USER: ops
+          MAILBOX_API_PASSWORD: correspondence
+          SMTP_HOST: localhost
+          SMTP_PORT: '1025'
+        run: |
+          E2E_APP_ID="${APP_ID}-${GITHUB_RUN_NUMBER}" npm run e2e
+          echo "E2E_APP_ID=${APP_ID}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Export the event histories
+        env:
+          TEMPORAL_ADDRESS: localhost:7233
+        run: npx ts-node scripts/export-history.ts --app "$E2E_APP_ID" --out site-data/run.json
+
+      - name: Screenshot the live Temporal UI
+        env:
+          UI_AUTH_USER: ops
+          UI_AUTH_PASSWORD: correspondence
+        run: |
+          npx playwright install --with-deps chromium
+          npx ts-node scripts/capture-ui.ts \
+            --app "$E2E_APP_ID" \
+            --base http://localhost/temporal \
+            --mail http://localhost/mail/ \
+            --out site-data/screenshots
+
+      - name: Build the static site
+        run: npx ts-node scripts/build-pages.ts --data site-data/run.json --shots site-data/screenshots --out site
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Upload the raw evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-evidence
+          path: |
+            site-data/
+            site/
+          if-no-files-found: warn
+
+      - name: Stack logs
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml logs --tail 120
+
+      - name: Tear down
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml down -v
+
+  pages:
+    name: Publish to GitHub Pages
+    needs: [stack]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        # enablement turns Pages on for the repository if it is not already.
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

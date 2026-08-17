@@ -48,6 +48,21 @@ Email ingestion (outside Temporal)
 Synchronous/BAU rules (credit check, bankruptcy check) stay as activities in the
 referral workflow — explicitly out of scope for correspondence.
 
+## Seeing it run
+
+Three ways, depending on whether you want to *look* or to *click*:
+
+| | What you get | How |
+| --- | --- | --- |
+| **GitHub Pages** | A published page with the event histories from a real run and screenshots of the Temporal UI showing it | Automatic — [`stack.yml`](.github/workflows/stack.yml) runs the compose stack in CI, drives one application through it, and publishes the result |
+| **Codespaces** | A live, clickable Temporal UI | Open the repository in a Codespace; the devcontainer brings the stack up and forwards the UI on port 8233 |
+| **Locally** | Same, on your machine | `docker compose -f deploy/docker-compose.yml up -d` |
+
+GitHub Pages is static hosting, so it cannot serve the Temporal Web UI itself —
+the UI needs a live ui-server talking gRPC to a live Temporal frontend. The
+published page carries the next best thing: the real exported histories, plus
+screenshots of the real UI taken while the stack was up in CI.
+
 ## Run it locally
 
 Everything comes up with compose: Temporal, the Temporal Web UI, a fake inbox
@@ -171,12 +186,21 @@ covered: [`docs/acceptance.md`](docs/acceptance.md).
 
 ## Deployment
 
-`.github/workflows/ci.yml` typechecks, runs both test suites, runs the
-end-to-end scenario against a real Temporal server and a real SMTP inbox, and
-builds the image. `.github/workflows/deploy.yml` publishes to GHCR and rolls the
-compose stack on a Docker host over SSH — arm it by setting the
-`DEPLOY_ENABLED` repository variable and the secrets listed at the top of that
-file.
+Three workflows:
+
+- [`ci.yml`](.github/workflows/ci.yml) — typecheck, both test suites, the
+  end-to-end scenario against a real Temporal server and real SMTP, image build.
+- [`stack.yml`](.github/workflows/stack.yml) — brings the **whole compose stack**
+  up inside the runner (Temporal, Web UI, Postgres, inbox, our three processes),
+  drives an application through it, checks the exposed endpoints, exports the
+  event histories, screenshots the live Temporal UI, and publishes the result to
+  GitHub Pages.
+- [`deploy.yml`](.github/workflows/deploy.yml) — publishes to GHCR and rolls the
+  compose stack on a Docker host over SSH. Arm it with the `DEPLOY_ENABLED`
+  repository variable and the secrets listed at the top of the file.
+
+Pages needs its source set to "GitHub Actions" (Settings → Pages); `stack.yml`
+attempts to enable that automatically on first run.
 
 ## Further reading
 

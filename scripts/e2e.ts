@@ -22,6 +22,19 @@ const API = process.env.API_BASE_URL ?? 'http://localhost:3000';
 const APP_ID = process.env.E2E_APP_ID ?? `APP-E2E-${Date.now()}`;
 const RULES = ['payslips', 'lease-agreement', 'bank-statements'];
 
+/**
+ * When the stack runs behind the authenticated reverse proxy, both the API and
+ * the inbox need basic auth. Direct (unproxied) runs leave these unset.
+ */
+function authHeader(user?: string, password?: string): Record<string, string> {
+  if (!user) return {};
+  const encoded = Buffer.from(`${user}:${password ?? ''}`).toString('base64');
+  return { Authorization: `Basic ${encoded}` };
+}
+
+const apiAuth = authHeader(process.env.API_AUTH_USER, process.env.API_AUTH_PASSWORD);
+const inboxAuth = authHeader(inboxConfig.username, inboxConfig.password);
+
 const problems: string[] = [];
 
 function check(label: string, condition: boolean, detail?: unknown): void {
@@ -56,7 +69,7 @@ async function poll<T>(
 async function api(path: string, init?: RequestInit): Promise<any> {
   const response = await fetch(`${API}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: { 'Content-Type': 'application/json', ...apiAuth, ...(init?.headers ?? {}) },
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`${path} → ${response.status} ${text}`);
@@ -65,7 +78,8 @@ async function api(path: string, init?: RequestInit): Promise<any> {
 
 async function inboxMessages(query: string): Promise<any[]> {
   const response = await fetch(
-    `${inboxConfig.apiBaseUrl}/api/v1/search?query=${encodeURIComponent(query)}&limit=100`
+    `${inboxConfig.apiBaseUrl}/api/v1/search?query=${encodeURIComponent(query)}&limit=100`,
+    { headers: inboxAuth }
   );
   if (!response.ok) throw new Error(`inbox search failed: ${response.status}`);
   return ((await response.json()) as any).messages ?? [];

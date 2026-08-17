@@ -24,6 +24,8 @@ x-app-env: &app-env
   DOCUMENT_STORE_DIR: /var/lib/correspondence/documents
   CHILD_PARENT_CLOSE_POLICY: ${CHILD_PARENT_CLOSE_POLICY:-REQUEST_CANCEL}
   LOG_LEVEL: ${LOG_LEVEL:-info}
+  # Demos and CI only: scales every configured wait (0.0002 turns 48h into ~35s).
+  RULE_TIME_SCALE: ${RULE_TIME_SCALE:-1}
 
 services:
   postgres:
@@ -51,6 +53,9 @@ services:
       POSTGRES_USER: temporal
       POSTGRES_PWD: ${POSTGRES_PASSWORD:-temporal}
       POSTGRES_SEEDS: postgres
+    ports:
+      # Loopback-only: lets a worker or the CLI on the host talk to this server.
+      - "${TEMPORAL_GRPC_BIND:-127.0.0.1}:${TEMPORAL_GRPC_PORT:-7233}:7233"
     healthcheck:
       test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
       interval: 10s
