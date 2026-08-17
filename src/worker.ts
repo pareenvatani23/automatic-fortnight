@@ -9,9 +9,18 @@
 import { NativeConnection, Worker } from '@temporalio/worker';
 import * as activities from './activities';
 import { temporalConfig } from './config/env';
+import { configPath, loadRuleCatalogue } from './config/rules';
 import { logger } from './shared/logger';
 
 async function run(): Promise<void> {
+  // Fail at boot on a missing or invalid rule catalogue, rather than failing
+  // every resolveWaitingRuleSpecs activity at runtime and stalling applications.
+  const catalogue = loadRuleCatalogue();
+  logger.info(
+    { rules: catalogue.map((rule) => rule.ruleId), path: configPath() },
+    'Rule catalogue loaded'
+  );
+
   const connection = await NativeConnection.connect({ address: temporalConfig.address });
 
   const worker = await Worker.create({

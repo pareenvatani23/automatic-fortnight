@@ -6,7 +6,7 @@
  * `WaitingRuleSpec` is passed into the workflow as input, so a config change
  * never has to be replay-compatible with in-flight runs.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { WaitingRuleSpec } from '../shared/types';
@@ -32,10 +32,28 @@ export type RuleConfig = z.infer<typeof ruleConfigSchema>;
 
 let cached: RuleConfig[] | undefined;
 
-function configPath(): string {
-  return (
-    process.env.RULES_CONFIG_PATH ?? path.resolve(__dirname, '../../config/rules.json')
-  );
+/**
+ * The catalogue lives outside the build output, and `__dirname` differs between
+ * running from source (`src/config`) and running compiled (`dist/src/config`),
+ * so try both layouts rather than assuming one. RULES_CONFIG_PATH overrides.
+ */
+export function configPath(): string {
+  if (process.env.RULES_CONFIG_PATH) return process.env.RULES_CONFIG_PATH;
+
+  const candidates = [
+    path.resolve(__dirname, '../../config/rules.json'), // src/config → repo root
+    path.resolve(__dirname, '../../../config/rules.json'), // dist/src/config → app root
+    path.resolve(process.cwd(), 'config/rules.json'),
+  ];
+  const found = candidates.find((candidate) => existsSync(candidate));
+  if (!found) {
+    throw new Error(
+      `Rule catalogue not found. Looked in:\n  ${candidates.join(
+        '\n  '
+      )}\nSet RULES_CONFIG_PATH to point at rules.json.`
+    );
+  }
+  return found;
 }
 
 export function loadRuleCatalogue(forceReload = false): RuleConfig[] {

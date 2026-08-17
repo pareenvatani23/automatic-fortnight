@@ -45,6 +45,21 @@ jobs:
       - name: Build the application image
         run: docker compose -f deploy/docker-compose.yml build worker
 
+      - name: Check the image can read its own configuration
+        # Cheap guard against packaging mistakes (config outside the build
+        # output, wrong entrypoint path): they otherwise surface two minutes
+        # later as an end-to-end timeout with no obvious cause.
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint node correspondence:local \
+            -e "const {loadRuleCatalogue, configPath} = require('/app/dist/src/config/rules');
+                const rules = loadRuleCatalogue();
+                console.log('rules:', rules.map(r => r.ruleId).join(', '), 'from', configPath());"
+          for entrypoint in dist/src/worker.js dist/src/services/api/server.js dist/src/services/ingestion/service.js; do
+            docker run --rm --entrypoint test correspondence:local -f "/app/$entrypoint" \
+              || { echo "missing entrypoint: $entrypoint"; exit 1; }
+          done
+
       - name: Bring the stack up
         env:
           SITE_ADDRESS: ':80'
