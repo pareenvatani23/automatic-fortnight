@@ -1,0 +1,45 @@
+{
+  "name": "correspondence-workflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Temporal correspondence workflow for loan assessment document collection",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "worker": "ts-node src/worker.ts",
+    "api": "ts-node src/services/api/server.ts",
+    "ingestion": "ts-node src/services/ingestion/service.ts",
+    "test": "jest --runInBand",
+    "test:integration": "jest --runInBand --testPathPattern 'integration'",
+    "e2e": "ts-node scripts/e2e.ts",
+    "start-application": "ts-node src/cli/start-application.ts",
+    "send-email": "ts-node src/cli/send-broker-email.ts"
+  },
+  "dependencies": {
+    "@temporalio/activity": "^1.11.6",
+    "@temporalio/client": "^1.11.6",
+    "@temporalio/common": "^1.11.6",
+    "@temporalio/worker": "^1.11.6",
+    "@temporalio/workflow": "^1.11.6",
+    "express": "^4.21.2",
+    "mailparser": "^3.7.2",
+    "nodemailer": "^6.9.16",
+    "pino": "^9.5.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@temporalio/testing": "^1.11.6",
+    "@types/express": "^4.17.21",
+    "@types/jest": "^29.5.14",
+    "@types/mailparser": "^3.4.6",
+    "@types/node": "^22.10.2",
+    "@types/nodemailer": "^6.4.17",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2"
+  }
+}

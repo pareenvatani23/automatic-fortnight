@@ -1,0 +1,40 @@
+{
+  "waitingRules": [
+    {
+      "ruleId": "payslips",
+      "name": "Recent payslips",
+      "docType": "payslips",
+      "timeoutHours": 48,
+      "reminderOffsetHours": [24],
+      "clarifyOnTimeout": true,
+      "keywords": ["payslip", "payslips", "pay-slip", "salary", "wage"]
+    },
+    {
+      "ruleId": "lease-agreement",
+      "name": "Lease agreement for investment property",
+      "docType": "lease-agreement",
+      "timeoutHours": 48,
+      "reminderOffsetHours": [24, 40],
+      "clarifyOnTimeout": true,
+      "keywords": ["lease", "tenancy", "rental-agreement", "rentalagreement"]
+    },
+    {
+      "ruleId": "bank-statements",
+      "name": "Three months of bank statements",
+      "docType": "bank-statements",
+      "timeoutHours": 24,
+      "reminderOffsetHours": [12],
+      "clarifyOnTimeout": false,
+      "keywords": ["bank", "statement", "statements", "transactions"]
+    },
+    {
+      "ruleId": "rates-notice",
+      "name": "Council rates notice",
+      "docType": "rates-notice",
+      "timeoutHours": 24,
+      "reminderOffsetHours": [],
+      "clarifyOnTimeout": false,
+      "keywords": ["rates", "council", "ratesnotice"]
+    }
+  ]
+}

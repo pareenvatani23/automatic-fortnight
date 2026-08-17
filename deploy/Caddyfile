@@ -1,0 +1,55 @@
+# Single public entrypoint for the stack.
+#
+# SITE_ADDRESS controls TLS: set it to a hostname (correspondence.example.com)
+# and Caddy provisions a certificate automatically; leave it as :80 for a plain
+# HTTP deployment behind someone else's TLS terminator.
+
+{$SITE_ADDRESS} {
+	encode gzip
+
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	# Temporal Web UI — workflow list, per-workflow history, pending children.
+	# The prefix is NOT stripped: the UI is configured with
+	# TEMPORAL_UI_PUBLIC_PATH=/temporal, so it expects to see it and builds its
+	# asset URLs from it.
+	handle /temporal/* {
+		reverse_proxy temporal-ui:8080
+	}
+	redir /temporal /temporal/ 301
+
+	# Fake inbox: read what the system sent, and what brokers replied.
+	handle /mail/* {
+		reverse_proxy mailpit:8025
+	}
+	redir /mail /mail/ 301
+
+	# Application API.
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle / {
+		header Content-Type "text/html; charset=utf-8"
+		respond `<!doctype html>
+<meta charset="utf-8">
+<title>Correspondence workflow</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 4rem auto; padding: 0 1.5rem; }
+  h1 { font-size: 1.4rem; }
+  li { margin: .4rem 0; }
+  code { background: rgba(127,127,127,.18); padding: .1rem .35rem; border-radius: .25rem; }
+</style>
+<h1>Correspondence workflow</h1>
+<ul>
+  <li><a href="/temporal/">Temporal Web UI</a> — workflows, histories, pending rule children</li>
+  <li><a href="/mail/">Mail inbox</a> — outbound requests and broker replies</li>
+  <li><a href="/api/healthz">API</a> — <code>POST /api/applications</code>, <code>GET /api/applications/{appId}</code></li>
+</ul>
+<p>Send a broker reply to <code>documents@example-bank.test</code> over SMTP on port 1025,
+or plus-address it as <code>documents+APP-1001.payslips@example-bank.test</code>.</p>` 200
+	}
+}

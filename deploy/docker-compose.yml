@@ -1,0 +1,165 @@
+# Full stack: Temporal + Web UI + a fake inbox + our three processes, behind a
+# reverse proxy that is the only thing published to the outside world.
+#
+#   docker compose -f deploy/docker-compose.yml up -d
+#
+# Endpoints (via Caddy, see Caddyfile):
+#   http://<host>/            → landing page with links
+#   http://<host>/temporal/   → Temporal Web UI
+#   http://<host>/mail/       → Mailpit (the fake inbox)
+#   http://<host>/api/        → the application API
+# SMTP for broker replies: <host>:1025
+
+name: correspondence
+
+x-app-env: &app-env
+  TEMPORAL_ADDRESS: temporal:7233
+  TEMPORAL_NAMESPACE: default
+  TEMPORAL_TASK_QUEUE: correspondence
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  MAIL_FROM: loans-correspondence@example-bank.test
+  MAIL_INBOUND_ADDRESS: documents@example-bank.test
+  MAILBOX_API_URL: http://mailpit:8025
+  DOCUMENT_STORE_DIR: /var/lib/correspondence/documents
+  CHILD_PARENT_CLOSE_POLICY: ${CHILD_PARENT_CLOSE_POLICY:-REQUEST_CANCEL}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-temporal}
+      POSTGRES_DB: temporal
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  temporal:
+    image: temporalio/auto-setup:1.29.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:-temporal}
+      POSTGRES_SEEDS: postgres
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  temporal-ui:
+    image: temporalio/ui:2.39.0
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
+      # Served under /temporal/ by the reverse proxy, which does not strip the
+      # prefix — the UI builds its asset URLs from this value.
+      TEMPORAL_UI_PUBLIC_PATH: /temporal
+    ports:
+      # Loopback-only fallback: reachable over an SSH tunnel
+      # (ssh -L 8233:127.0.0.1:8233 host) without going through the proxy.
+      # Set TEMPORAL_UI_BIND=0.0.0.0 only if you know what you are exposing.
+      - "${TEMPORAL_UI_BIND:-127.0.0.1}:${TEMPORAL_UI_PORT:-8233}:8080"
+
+  # Fake inbox: SMTP in, REST API + web UI out. Swap for IMAP/SES in production.
+  mailpit:
+    image: axllent/mailpit:v1.21
+    environment:
+      MP_MAX_MESSAGES: "5000"
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+      MP_WEBROOT: /mail
+    ports:
+      # Published directly so brokers (and the demo CLI) can send mail in.
+      - "${SMTP_PUBLIC_PORT:-1025}:1025"
+    volumes:
+      - mailpit-data:/data
+
+  worker:
+    image: ${IMAGE:-correspondence:local}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["node", "dist/src/worker.js"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment: *app-env
+    volumes:
+      - documents:/var/lib/correspondence/documents
+    restart: unless-stopped
+
+  ingestion:
+    image: ${IMAGE:-correspondence:local}
+    command: ["node", "dist/src/services/ingestion/service.js"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      <<: *app-env
+      SERVICE_NAME: ingestion
+      INGESTION_POLL_INTERVAL_MS: ${INGESTION_POLL_INTERVAL_MS:-5000}
+    volumes:
+      - documents:/var/lib/correspondence/documents
+    restart: unless-stopped
+
+  api:
+    image: ${IMAGE:-correspondence:local}
+    command: ["node", "dist/src/services/api/server.js"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      <<: *app-env
+      SERVICE_NAME: api
+      API_PORT: "3000"
+    volumes:
+      - documents:/var/lib/correspondence/documents
+    restart: unless-stopped
+
+  # The only publicly exposed HTTP surface. Basic auth is on by default: set
+  # BASIC_AUTH_USER / BASIC_AUTH_HASH (caddy hash-password) before exposing this.
+  proxy:
+    image: caddy:2.8-alpine
+    depends_on:
+      - temporal-ui
+      - mailpit
+      - api
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-ops}
+      # Default is a real bcrypt hash of "correspondence" so `up` works out of
+      # the box. Replace it before exposing this to a network:
+      #   docker run --rm caddy:2.8-alpine caddy hash-password --plaintext '<pw>'
+      # ($$ escapes $ for compose interpolation.)
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:-$$2b$$14$$k8AgeHrUYTd6z1SgIM7Elu.wsNFknakLcXe6pld8fxOv29GNkrGte}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  mailpit-data:
+  documents:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,5 @@
+ACME PAYROLL — PAYSLIP
+Employee: Sam Taylor
+Period: March 2026
+Monthly income: 11200
+Tax withheld: 2650
