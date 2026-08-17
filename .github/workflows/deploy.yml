@@ -9,6 +9,7 @@ name: Deploy
 #   DEPLOY_USER        ssh user (when not embedded in DEPLOY_HOST)
 #   DEPLOY_SSH_KEY     private key with access to the host
 #   BASIC_AUTH_HASH    bcrypt hash from `docker run --rm caddy:2.8-alpine caddy hash-password`
+#   BASIC_AUTH_PASSWORD  the same password in plaintext, used by the smoke test
 #   POSTGRES_PASSWORD  database password for the Temporal persistence store
 # Required repository variables:
 #   DEPLOY_ENABLED     'true' to arm this workflow
