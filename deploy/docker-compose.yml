@@ -20,7 +20,9 @@ x-app-env: &app-env
   SMTP_PORT: "1025"
   MAIL_FROM: loans-correspondence@example-bank.test
   MAIL_INBOUND_ADDRESS: documents@example-bank.test
-  MAILBOX_API_URL: http://mailpit:8025
+  # Mailpit is served under MP_WEBROOT=/mail, which moves its REST API there
+  # too — so the internal URL carries the webroot, exactly like the proxied one.
+  MAILBOX_API_URL: http://mailpit:8025/mail
   DOCUMENT_STORE_DIR: /var/lib/correspondence/documents
   CHILD_PARENT_CLOSE_POLICY: ${CHILD_PARENT_CLOSE_POLICY:-REQUEST_CANCEL}
   LOG_LEVEL: ${LOG_LEVEL:-info}

@@ -260,11 +260,37 @@ export async function pollOnce(deps: IngestionDeps): Promise<IngestionOutcome[]>
   return outcomes;
 }
 
+/** The inbox may still be starting; give it a reasonable window before giving up. */
+async function waitForMailbox(mailbox: MailboxClient, attempts = 12): Promise<boolean> {
+  for (let i = 0; i < attempts; i += 1) {
+    if (await mailbox.ping()) return true;
+    logger.warn(
+      { inbox: inboxConfig.apiBaseUrl, attempt: i + 1, attempts },
+      'Mailbox API not reachable yet'
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+  }
+  return false;
+}
+
 export async function runIngestionService(): Promise<void> {
   const mailbox = new MailboxClient();
   const connection = await Connection.connect({ address: temporalConfig.address });
   const client = new Client({ connection, namespace: temporalConfig.namespace });
   const deps: IngestionDeps = { mailbox, client };
+
+  // Fail loudly rather than logging a 404 every poll forever: a wrong inbox URL
+  // (a webroot missing from the base URL, say) silently means "no documents ever
+  // arrive", which is the hardest kind of failure to notice from the outside.
+  const reachable = await waitForMailbox(mailbox);
+  if (!reachable) {
+    logger.fatal(
+      { inbox: inboxConfig.apiBaseUrl },
+      'Mailbox API unreachable — check MAILBOX_API_URL (does it need the web root?)'
+    );
+    await connection.close();
+    process.exit(1);
+  }
 
   logger.info(
     { inbox: inboxConfig.apiBaseUrl, address: temporalConfig.address },
